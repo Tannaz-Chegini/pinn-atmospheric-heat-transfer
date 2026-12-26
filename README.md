@@ -1,59 +1,75 @@
 # Sparse-Observation Atmospheric Thermal Forecasting with Physics-Informed Neural Networks
 
-Code, results and analysis scripts for the paper
+Code, per-forecast results and analysis scripts for the paper
 
-> **Sparse-Observation Atmospheric Thermal Forecasting with Physics-Informed Neural Networks for Climate-Aware Digital Twins**
-> Tannaz Chegini et al. (full citation will be added on publication)
+> T. Goodarzvand Chegini, K. Geraili, B. Karimi, N. Nazemi and F. Dadgostari,
+> *Sparse-Observation Atmospheric Thermal Forecasting with Physics-Informed Neural Networks*
+> (full citation will be added on publication).
 
-The code of the earlier version of this study (notebooks) is kept under the tag `v1.0`.
+Version 2.0 reproduces the paper. The code of an earlier version of the study is kept under the tag `v1.0`.
 
-The study forecasts temperature at 700, 850 and 925 hPa for 1 to 3 hours ahead from a 12-hour history of
-temperature observed at a limited number of virtual stations. A physics-informed neural network (PINN) is
-trained for each forecast so that it fits the station history and satisfies the thermodynamic energy equation
+## What the code does
+
+Temperature at 700, 850 and 925 hPa is forecast 1 to 12 hours ahead from a 24-hour history of temperature
+observed at a limited number of virtual stations. A physics-informed neural network (PINN) is trained for
+each forecast so that it fits the station history and satisfies the thermodynamic equation
 
 $$\frac{\partial\theta}{\partial t} + u\frac{\partial\theta}{\partial x} + v\frac{\partial\theta}{\partial y} + \omega\frac{\partial\theta}{\partial p} = Q_\theta ,$$
 
 where $\theta$ is potential temperature and $Q_\theta$ is a source term with five bounded coefficients
-(latent heating from humidity changes, a constant, a pressure term and a daily cycle). The PINN is compared
-with four methods that receive exactly the same information:
+(latent heating from humidity changes, a constant, a pressure term and a daily cycle). The future physics is
+imposed in twelve hourly stages, and the forecast for lead $h$ is read from the network at the end of stage $h$
+(column `PINNstage` in the results; this is the PINN of the paper). The PINN is compared with four methods
+that receive the same information:
 
-| Method | Type | Short description |
-|---|---|---|
-| Persistence | baseline | the initial field is kept constant |
-| NN | data only | the same network as the PINN, trained on station data only, with winds and humidity as extra inputs |
-| Tendency NN | data only | learns the change of temperature over 1–3 h from earlier pairs in the 12-h history |
-| Solver | physics only | semi-Lagrangian solution of the same equation with the same source term, no network |
-| PINN | data + physics | network with a hard initial condition, fitted to the history and to the equation |
+| Method | Short description |
+|---|---|
+| Persistence | the initial field is kept constant |
+| NN | the same network as the PINN without the physics loss, with winds and humidity as extra inputs |
+| Tendency NN | learns the temperature change over 1–12 h from pairs of hours within the 24-h history |
+| Solver | semi-Lagrangian solution of the same equation with the same source term, no network |
 
-Data: hourly ERA5 reanalysis (0.25°), three regions (Oklahoma, Alabama, Montana), one summer month and
-January 2026, a forecast every 6 h (122 forecasts per month), with all grid points observed or 25%, 10% or 5%
-of them used as stations. ERA5 serves as the truth; future temperature is never used in training.
+Data: hourly ERA5 reanalysis (0.25°) for 2025, three regions (Oklahoma, Alabama, Montana), 291 forecast
+origins per setting (one every 30 h, so that the start hour cycles through 00, 06, 12 and 18 UTC), with all
+grid points observed or 25%, 10% or 5% of them used as stations. ERA5 is the truth; future temperature is
+never used in training.
+
+## Campaigns
+
+| Campaign | Paper | Variable | History | Leads | Settings | Origins |
+|---|---|---|---|---|---|---|
+| `yearL` | main results (Sections 4.1–4.7) | temperature | 24 h | 1–12 h | all regions and settings | every 30 h (291) |
+| `yearG` | SI Text S1, Table S3 | temperature, GFS forecast forcing | 24 h | 1–12 h | 10% stations | every 30 h (291) |
+| `yearLh12` | SI Text S2, Table S4 | temperature | 12 h | 1–12 h | 10% stations | every 90 h (98) |
+| `yearq` | SI Text S3, Table S6 | specific humidity | 24 h | 1–6 h | Oklahoma and Alabama, 10% | every 90 h (97) |
 
 ## Repository structure
 
 ```text
 .
 ├── pinn_atmos.py          all methods: data preparation, stations, PINN, NN, Tendency NN, Solver, scoring
-├── run.py                 command line: self-test, ERA5 download, one task, one forecast
-├── slurm/submit.sh        submit all tasks of a season as a SLURM job array
+├── run.py                 command line: self-tests, download, one task, one forecast; campaign definitions
+├── era5_aws.py            ERA5 for 2025 from the public cloud copy on AWS (no account needed)
+├── gfs_fetch.py           GFS forecast forcing from the NOAA archive on AWS (campaign yearG)
+├── regimes.py             weather descriptors of every origin (temperature advection, humidity, ...)
+├── slurm/submit.sh        submit all tasks of a campaign as a SLURM job array
 ├── analysis/
-│   ├── collect.py         combine task outputs into results/per_origin.csv
-│   ├── stats.py           means, improvements, bootstrap intervals, Wilcoxon tests, seed sensitivity
-│   ├── tables.py          LaTeX tables of the paper
-│   └── figures.py         figures of the paper
+│   ├── make_tables.py     Table 2 and the SI tables, bootstrap intervals and Wilcoxon tests
+│   ├── make_figures.py    Figures 2–6
+│   └── make_map.py        Figure 7 (map example)
 ├── results/
-│   ├── per_origin.csv     RMSE and MAE of every method for every forecast (the paper's results)
-│   ├── summary/           means.csv, comparisons.csv, seeds.csv
-│   ├── tables/            tab_main, tab_detail, tab_seed, tab_summer, tab_winter (.tex)
-│   ├── figures/           fig_lead, fig_density, fig_map (.pdf, .png)
-│   └── fields/            forecast fields of the example shown in the map figure
+│   ├── per_forecast/      yearL, yearG, yearLh12, yearq (.csv.gz): errors of every method, origin, seed and lead
+│   ├── regimes_yearL.csv  weather descriptors of the yearL origins
+│   ├── maps/              forecast fields of the three origins in Figure 7
+│   ├── tables/            tables.tex, main_stats.csv
+│   └── figures/           figures of the paper (.pdf, .png)
 ├── requirements.txt
 └── LICENSE
 ```
 
 ## Installation
 
-Python 3.9 or newer. A GPU is recommended for the full experiments but not needed for the self-test or the analysis.
+Python 3.11 or newer. A GPU is recommended for the experiments but not needed for the self-tests or the analysis.
 
 ```bash
 git clone https://github.com/Tannaz-Chegini/pinn-atmospheric-heat-transfer.git
@@ -61,102 +77,58 @@ cd pinn-atmospheric-heat-transfer
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
+pip install "numcodecs[pcodec]"      # needed by era5_aws.py
 ```
-
-## Quick check
-
-```bash
-python run.py selftest
-```
-
-This builds small synthetic files in which the exact solution is known and checks (1) the PDE residual of a
-manufactured field, (2) the semi-Lagrangian solver against the exact advected field (3-hour error about
-2×10⁻⁴ K), (3) that the station networks are nested and terrain-valid, and (4) a short end-to-end run of all
-five methods. It ends with `SELFTEST PASSED` (a few minutes on a CPU).
 
 ## Reproduce the tables and figures from the included results (no GPU needed)
 
 ```bash
-python analysis/stats.py      # -> results/summary/
-python analysis/tables.py     # -> results/tables/
-python analysis/figures.py    # -> results/figures/
+python analysis/make_tables.py      # -> results/tables/
+python analysis/make_figures.py     # -> results/figures/
+python analysis/make_map.py         # -> results/figures/fig_map.pdf
 ```
 
-These read `results/per_origin.csv` and reproduce the numbers in the paper exactly.
+The scripts read `results/per_forecast/` and reproduce the numbers of the paper and the Supporting Information.
+
+## Checks
+
+```bash
+python run.py selftest      # synthetic data: PDE residual, solver against an exact solution, stations, end to end
+python run.py selftest2     # 24-h history, cropping, monthly files, and no use of future values
+```
+
+Both end with `PASSED` (a few minutes each on a CPU). The tests replace every future value of the forecast
+variable by a wrong value and confirm that no forecast changes.
 
 ## Run the experiments
 
-### 1. ERA5 access
+1. **Data.** `python era5_aws.py fetch` writes monthly ERA5 files for 2025 to `data/year/` (about 1 h).
+   Alternatively, `python run.py download --season yearL` uses the Copernicus Climate Data Store and needs a
+   personal key in `~/.cdsapirc` (never commit this file; it is listed in `.gitignore`).
+   For `yearG`, also run `python gfs_fetch.py --season yearG`.
+2. **One forecast.**
+   `python run.py forecast --season yearL --region OK --stations 10 --origin "2025-03-11 18:00"`
+3. **All tasks.** `python run.py count --season yearL` gives the number of tasks (2,328 for yearL); on a SLURM cluster:
+   ```bash
+   ACCOUNT=<your-account> PARTITION=<gpu-partition> bash slurm/submit.sh yearL
+   ```
+   One task (one origin, two seeds) takes about 12 minutes on one GPU. Finished tasks are skipped, so the
+   command can be repeated. `SAVE_FIELDS=1` also saves forecast fields for maps.
+4. **Weather descriptors.** `python regimes.py --season yearL`.
 
-Register at the [Copernicus Climate Data Store](https://cds.climate.copernicus.eu), accept the ERA5 licence,
-and put your personal key in `~/.cdsapirc` (this file stays on your computer and is ignored by git):
-
-```text
-url: https://cds.climate.copernicus.eu/api
-key: <your-personal-key>
-```
-
-### 2. Download the data
-
-```bash
-python run.py download --season summer
-python run.py download --season winter
-```
-
-Files are written to `data/` (a few hundred MB per season). Requests can wait in the Copernicus queue; rerun the
-command if it stops, finished files are kept.
-
-### 3. Run one forecast
-
-```bash
-python run.py forecast --region OK --stations 10 --origin "2026-08-08 18:00"
-```
-
-This trains and scores all five methods for one origin with seeds 101 and 202 (about 3–4 minutes on one
-GPU) and writes a CSV and a field file to `results/raw/summer/`. Use `--stations 100` for all grid points and
-`--season winter` for an origin in January.
-
-### 4. Run all experiments
-
-Each season has 976 tasks (8 station settings × 122 origins); one task is one forecast as above.
-
-```bash
-python run.py count --season summer          # 976
-python run.py list  --season summer          # task numbers, regions, settings, origins
-python run.py task  --season summer --task 0 # one task
-```
-
-On a SLURM cluster:
-
-```bash
-ACCOUNT=<your-account> PARTITION=<gpu-partition> bash slurm/submit.sh summer
-ACCOUNT=<your-account> PARTITION=<gpu-partition> bash slurm/submit.sh winter
-```
-
-A season takes about 60 GPU-hours in total. Finished tasks are skipped, so a command can simply be repeated.
-Add `SAVE_FIELDS=1` (or `--save-fields` for `run.py task`) to also save forecast fields for maps.
-
-### 5. Analyse
-
-```bash
-python analysis/collect.py    # results/raw/*/*.csv -> results/per_origin.csv
-python analysis/stats.py
-python analysis/tables.py
-python analysis/figures.py
-```
-
-## Output columns (`results/per_origin.csv`)
+## Output columns (`results/per_forecast/*.csv.gz`)
 
 | Column | Meaning |
 |---|---|
-| `Season`, `Region`, `Setting` | summer/winter; OK, AL, MT; `all` (all grid points) or `s25`, `s10`, `s05` (station percentage) |
-| `Stations_L0..L2`, `Candidates_L0..L2` | stations and eligible grid points at 700, 850, 925 hPa |
+| `Season`, `Region`, `Setting` | campaign; OK, AL, MT; `all` (all grid points) or `s25`, `s10`, `s05` (station percentage) |
 | `Origin`, `Seed`, `Lead_h` | forecast start (UTC), network initialization seed, lead time (h) |
-| `N_eval` | number of evaluation points (terrain-valid grid points in the evaluation domain) |
-| `<Method>_RMSE_K`, `<Method>_MAE_K` | errors of Persistence, NN, TendencyNN, Solver, PINN (K) |
-| `PINN_coef_alpha, _b0, _bp, _bs, _bc` | source coefficients fitted by the PINN (then also used by the Solver) |
-| `data_scale`, `tendency_scale` | the scales s_d and s_f of the history (K and K/h) |
-| `IC_RMSE_K` | error of the initial field at the start time |
+| `<Method>_RMSE_K`, `<Method>_MAE_K` | errors over the evaluation domain (K; g/kg for yearq) |
+| `<Method>_RMSE_K_<level>` | error at 700, 850 and 925 hPa |
+| `PINNstage_*` | the PINN of the paper (lead h read at the end of stage h); `PINN_*` reads all leads from the final network |
+| `PINN_coef_alpha, _b0, _bp, _bs, _bc` | source coefficients fitted by the PINN (also used by the Solver) |
+| `IC_RMSE_K` | error of the initial field at the origin |
+| `Stations_L0..L2`, `Candidates_L0..L2` | stations and eligible grid points at 700, 850, 925 hPa |
+| `Forcing`, `History_h`, `Leads_h`, `Buffer_deg` | protocol of the campaign |
 | `time_<Method>_s` | training or solution time on one GPU (s) |
 
 ## Main settings
@@ -164,34 +136,24 @@ python analysis/figures.py
 | Setting | Value |
 |---|---|
 | Network | 4 hidden layers × 64 neurons, tanh; inputs scaled to [−1, 1] |
-| Hard initial condition | θ̂ = θ₀ + (τ/12) s_d 𝒩(x, y, p, τ) |
-| Optimizer | Adam; history stage 1,500 steps (lr 1e-3); stages +1, +2, +3 h 1,000 steps each (lr 5e-4, cosine decay to 1e-5); gradient clipping 5 |
+| Hard initial condition | θ̂ = θ₀ + (τ/12 h) s_d 𝒩(x, y, p, τ) |
+| Optimizer | Adam; history stage 3,000 steps (lr 1e-3); stages 1–12 h 1,000 steps each (lr 5e-4, cosine decay to 1e-5); gradient clipping 5 |
 | Loss weights | data 1, physics 1, boundary 0.05, source regularization 1e-3 |
-| Batches | data 4,096; physics 2,048; boundary 768 |
 | Source bounds | 0 < α < 2; \|b0\|, \|bp\| ≤ 0.3 K/h; \|bs\|, \|bc\| ≤ 0.5 K/h |
-| Domain | evaluation domain + 4° buffer for training; level used where p_s ≥ p + 20 hPa |
-| Stations | farthest-point sampling (seed 4242), one network per level, nested 5% ⊂ 10% ⊂ 25% |
+| Domain | evaluation domain + 8° buffer for training; a level is used where p_s ≥ p + 20 hPa |
+| Stations | farthest-point sampling, one network per level, nested 5% ⊂ 10% ⊂ 25% |
+| NN and Tendency NN | same network size, 15,000 Adam steps |
 | Seeds | 101 and 202 for every forecast |
-| Statistics | improvement over the best other method; 95% day-block bootstrap (4,000 resamples); Wilcoxon signed-rank test |
+| Statistics | improvement over the best other method; 95% week-block bootstrap (4,000 resamples); Wilcoxon signed-rank test |
 
-All constants are defined at the top of `pinn_atmos.py`.
+All constants are defined at the top of `pinn_atmos.py`; the campaign settings are in `run.py`.
 
-## Notes on reproducibility
+## Data sources
 
-- All random choices (stations, collocation points, network initialization) use fixed seeds.
-- Training on GPUs is not bit-for-bit deterministic, so a rerun gives slightly different RMSE values
-  (typically in the third decimal); the conclusions do not change.
-- The results in this repository were computed on GPU nodes of the Tempest cluster at Montana State University.
-
-## Data
-
-ERA5 data are provided by the Copernicus Climate Change Service (Hersbach et al., 2020, *Q. J. R. Meteorol. Soc.*
-146, 1999–2049, doi:10.1002/qj.3803) and are not redistributed here; `run.py download` retrieves them.
-
-## Acknowledgement
-
-This work was supported by the U.S. National Science Foundation under Award No. 2418359.
+- ERA5 hourly data on pressure and single levels (Hersbach et al., Copernicus Climate Change Service), read
+  from the Icechunk ERA5 copy on the Registry of Open Data on AWS.
+- NCEP GFS 0.25° forecasts (doi:10.5065/D65D8PWK), NOAA archive on AWS (`noaa-gfs-bdp-pds`).
 
 ## License
 
-MIT, see [LICENSE](LICENSE).
+MIT (see `LICENSE`).

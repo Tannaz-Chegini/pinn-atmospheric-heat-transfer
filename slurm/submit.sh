@@ -1,14 +1,14 @@
 #!/bin/bash
-# Submit all tasks of one season as a SLURM job array (one GPU per job, CHUNK tasks per job).
+# Submit all tasks of one campaign as a SLURM job array (one GPU per job, CHUNK tasks per job).
 #
-#   ACCOUNT=my-account PARTITION=gpu bash slurm/submit.sh summer
-#   ACCOUNT=my-account PARTITION=gpu bash slurm/submit.sh winter
+#   ACCOUNT=my-account PARTITION=gpu bash slurm/submit.sh yearL
+#   (campaigns: yearL, yearG, yearLh12, yearq; see run.py)
 #
 # Optional variables: CHUNK (tasks per job, default 16), VENV (Python environment,
 # default ./.venv), FIRST/LAST (task range), SAVE_FIELDS=1 (also write .npz fields for maps).
 # Finished tasks are skipped, so the same command can be repeated after failures.
 set -eu
-SEASON="${1:?usage: bash slurm/submit.sh summer|winter}"
+SEASON="${1:?usage: bash slurm/submit.sh <campaign>}"
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
 VENV="${VENV:-$HERE/.venv}"
 CHUNK="${CHUNK:-16}"

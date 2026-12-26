@@ -1,0 +1,233 @@
+\documentclass[10pt]{article}\usepackage[margin=0.8in]{geometry}\usepackage{booktabs,longtable,float,caption}\captionsetup{font=small,labelfont=bf}\begin{document}
+\section*{Main text: Table 2}
+\begin{table}[H]\centering\small
+\caption{Reduction of the mean RMSE (\%) of the PINN relative to the best other method at each lead, over all 291 forecast origins of 2025. Positive values mean that the PINN is more accurate. Bold: the 95\% week-block bootstrap interval excludes zero.}
+\label{tab:main}\begin{tabular}{@{}llrrrrr@{}}\toprule
+Region & Stations & +1 h & +3 h & +6 h & +9 h & +12 h\\\midrule
+Oklahoma & all & \textbf{$-$3} & $-$2 & \textbf{+12} & \textbf{+13} & \textbf{+13}\\
+ & 25\% & \textbf{$-$4} & \textbf{$-$5} & \textbf{+11} & \textbf{+12} & \textbf{+14}\\
+ & 10\% & $-$1 & $-$2 & \textbf{+11} & \textbf{+11} & \textbf{+13}\\
+ & 5\% & 0 & +2 & \textbf{+11} & \textbf{+11} & \textbf{+12}\\
+\addlinespace[3pt]
+Alabama & all & \textbf{$-$8} & \textbf{$-$8} & \textbf{+10} & \textbf{+12} & +6\\
+ & 10\% & $-$1 & \textbf{$-$7} & \textbf{+8} & \textbf{+10} & +3\\
+\addlinespace[3pt]
+Montana & all & \textbf{$-$18} & \textbf{$-$17} & \textbf{+12} & \textbf{+28} & \textbf{+34}\\
+ & 10\% & \textbf{$-$12} & \textbf{$-$24} & +1 & \textbf{+19} & \textbf{+27}\\
+\bottomrule\end{tabular}\end{table}
+\clearpage\section*{Supporting Information tables}
+\begin{table}[H]\centering\small
+\caption{Comparison with the best other method at +6 and +12~h: improvement $I$, 95\% week-block bootstrap interval, share of origins at which the PINN is more accurate, and Wilcoxon signed-rank $p$-value (291 origins).}
+\label{tab:detail}\begin{tabular}{@{}lllllrrr@{}}\toprule
+Lead & Region & Stations & Best other & $I$ (\%) & 95\% interval & Wins (\%) & $p$\\\midrule
++6 h & Oklahoma & all & Solver & +12.2 & [9.6, 14.7] & 67 & $<$0.001\\
++6 h & Oklahoma & 25\% & Solver & +10.7 & [8.3, 13.2] & 66 & $<$0.001\\
++6 h & Oklahoma & 10\% & Solver & +10.8 & [8.2, 13.6] & 65 & $<$0.001\\
++6 h & Oklahoma & 5\% & Solver & +11.1 & [8.6, 13.6] & 70 & $<$0.001\\
++6 h & Alabama & all & Tendency NN & +9.8 & [2.8, 16.1] & 47 & 0.436\\
++6 h & Alabama & 10\% & Tendency NN & +7.9 & [1.7, 13.7] & 47 & 0.375\\
++6 h & Montana & all & Tendency NN & +12.3 & [4.0, 19.8] & 62 & $<$0.001\\
++6 h & Montana & 10\% & Tendency NN & +1.1 & [-6.5, 8.8] & 56 & 0.390\\
+\addlinespace[3pt]
++12 h & Oklahoma & all & Solver & +13.0 & [10.0, 15.8] & 68 & $<$0.001\\
++12 h & Oklahoma & 25\% & Solver & +14.1 & [11.6, 16.5] & 70 & $<$0.001\\
++12 h & Oklahoma & 10\% & Solver & +13.0 & [10.3, 15.5] & 69 & $<$0.001\\
++12 h & Oklahoma & 5\% & Solver & +12.4 & [9.9, 14.7] & 67 & $<$0.001\\
++12 h & Alabama & all & Persistence & +6.1 & [-2.1, 13.3] & 45 & 0.502\\
++12 h & Alabama & 10\% & Persistence & +3.2 & [-5.6, 10.7] & 43 & 0.154\\
++12 h & Montana & all & Persistence & +33.6 & [27.5, 38.9] & 69 & $<$0.001\\
++12 h & Montana & 10\% & Persistence & +27.3 & [21.2, 33.2] & 63 & $<$0.001\\
+\bottomrule\end{tabular}\end{table}
+\begin{table}[H]\centering\small
+\caption{Sensitivity to the network initialization. Seed diff.: mean absolute difference between the PINN RMSE of the two seeds for the same origin. SD: standard deviation of the PINN RMSE across origins. $I_{101}$, $I_{202}$: improvement over the best other method with each seed alone.}
+\label{tab:seed}\begin{tabular}{@{}lllrrrr@{}}\toprule
+Lead & Region & Stations & Seed diff.\ (K) & SD (K) & $I_{101}$ (\%) & $I_{202}$ (\%)\\\midrule
++6 h & Oklahoma & all & 0.104 & 0.65 & +12.2 & +12.1\\
++6 h & Oklahoma & 25\% & 0.125 & 0.68 & +10.9 & +10.6\\
++6 h & Oklahoma & 10\% & 0.122 & 0.68 & +10.9 & +10.7\\
++6 h & Oklahoma & 5\% & 0.116 & 0.68 & +10.9 & +11.3\\
++6 h & Alabama & all & 0.104 & 0.49 & +10.1 & +9.6\\
++6 h & Alabama & 10\% & 0.097 & 0.50 & +8.8 & +7.0\\
++6 h & Montana & all & 0.159 & 1.03 & +11.7 & +12.9\\
++6 h & Montana & 10\% & 0.168 & 1.13 & +0.3 & +1.9\\
+\addlinespace[3pt]
++12 h & Oklahoma & all & 0.198 & 1.04 & +12.7 & +13.3\\
++12 h & Oklahoma & 25\% & 0.189 & 1.07 & +13.8 & +14.4\\
++12 h & Oklahoma & 10\% & 0.199 & 1.09 & +13.0 & +12.9\\
++12 h & Oklahoma & 5\% & 0.190 & 1.10 & +12.2 & +12.5\\
++12 h & Alabama & all & 0.196 & 0.83 & +5.3 & +6.9\\
++12 h & Alabama & 10\% & 0.183 & 0.91 & +3.1 & +3.3\\
++12 h & Montana & all & 0.247 & 1.13 & +33.4 & +33.7\\
++12 h & Montana & 10\% & 0.210 & 1.19 & +27.3 & +27.3\\
+\bottomrule\end{tabular}\end{table}
+\begin{table}[H]\centering\small
+\caption{Forecast forcing. Mean RMSE (K) with 10\% stations when the future wind, vertical velocity and humidity of all methods are taken from ERA5 (as in the main experiment) or from the GFS forecast issued at the origin. Same 291 origins.}
+\label{tab:gfs}\begin{tabular}{@{}lllrrrrrr@{}}\toprule
+Region & Lead & Forcing & Persistence & NN & Tendency NN & Solver & PINN & $I$ (\%)\\\midrule
+Oklahoma & +3 h & ERA5 & 1.26 & 1.25 & 1.07 & 1.19 & 1.09 & -2\\
+ &  & GFS & 1.26 & 1.24 & 1.14 & 1.49 & 1.18 & -3\\
+ & +6 h & ERA5 & 1.97 & 2.69 & 1.89 & 1.83 & 1.63 & +11\\
+ &  & GFS & 1.97 & 2.66 & 1.95 & 2.06 & 1.78 & +9\\
+ & +12 h & ERA5 & 2.86 & 6.54 & 3.15 & 2.70 & 2.35 & +13\\
+ &  & GFS & 2.86 & 6.51 & 3.19 & 2.97 & 2.67 & +6\\
+\addlinespace[3pt]
+Alabama & +3 h & ERA5 & 0.87 & 0.87 & 0.68 & 0.87 & 0.73 & -7\\
+ &  & GFS & 0.87 & 0.87 & 0.77 & 1.18 & 0.83 & -7\\
+ & +6 h & ERA5 & 1.36 & 1.95 & 1.26 & 1.45 & 1.16 & +8\\
+ &  & GFS & 1.36 & 1.92 & 1.34 & 1.71 & 1.36 & -1\\
+ & +12 h & ERA5 & 1.97 & 4.70 & 2.01 & 2.33 & 1.91 & +3\\
+ &  & GFS & 1.97 & 4.73 & 2.06 & 2.55 & 2.23 & -13\\
+\addlinespace[3pt]
+Montana & +3 h & ERA5 & 1.29 & 1.08 & 1.04 & 1.81 & 1.29 & -24\\
+ &  & GFS & 1.29 & 1.11 & 1.11 & 2.17 & 1.37 & -23\\
+ & +6 h & ERA5 & 2.13 & 2.45 & 1.94 & 2.95 & 1.91 & +1\\
+ &  & GFS & 2.13 & 2.49 & 2.02 & 3.60 & 1.95 & +3\\
+ & +12 h & ERA5 & 3.28 & 6.27 & 3.43 & 4.04 & 2.39 & +27\\
+ &  & GFS & 3.28 & 6.27 & 3.51 & 5.64 & 2.44 & +26\\
+\bottomrule\end{tabular}\end{table}
+\begin{table}[H]\centering\small
+\caption{History length. Mean RMSE (K) with 10\% stations with a 24-h history (291 origins) and a 12-h history (98 origins spread over the same year).}
+\label{tab:hist}\begin{tabular}{@{}lllrrrrr@{}}\toprule
+Region & Lead & History & Persistence & NN & Tendency NN & Solver & PINN\\\midrule
+Oklahoma & +3 h & 24 h & 1.26 & 1.25 & 1.07 & 1.19 & 1.09\\
+ &  & 12 h & 1.27 & 1.53 & 1.06 & 1.32 & 1.07\\
+ & +6 h & 24 h & 1.97 & 2.69 & 1.89 & 1.83 & 1.63\\
+ &  & 12 h & 2.01 & 3.31 & 1.95 & 2.13 & 1.68\\
+ & +12 h & 24 h & 2.86 & 6.54 & 3.15 & 2.70 & 2.35\\
+ &  & 12 h & 2.93 & 7.04 & 3.82 & 3.30 & 2.57\\
+\addlinespace[3pt]
+Alabama & +3 h & 24 h & 0.87 & 0.87 & 0.68 & 0.87 & 0.73\\
+ &  & 12 h & 0.91 & 1.15 & 0.74 & 1.05 & 0.76\\
+ & +6 h & 24 h & 1.36 & 1.95 & 1.26 & 1.45 & 1.16\\
+ &  & 12 h & 1.42 & 2.79 & 1.52 & 1.90 & 1.39\\
+ & +12 h & 24 h & 1.97 & 4.70 & 2.01 & 2.33 & 1.91\\
+ &  & 12 h & 2.00 & 6.29 & 3.11 & 2.86 & 2.18\\
+\addlinespace[3pt]
+Montana & +3 h & 24 h & 1.29 & 1.08 & 1.04 & 1.81 & 1.29\\
+ &  & 12 h & 1.22 & 1.54 & 1.01 & 1.82 & 1.29\\
+ & +6 h & 24 h & 2.13 & 2.45 & 1.94 & 2.95 & 1.91\\
+ &  & 12 h & 1.96 & 3.54 & 1.88 & 3.11 & 2.16\\
+ & +12 h & 24 h & 3.28 & 6.27 & 3.43 & 4.04 & 2.39\\
+ &  & 12 h & 3.12 & 7.49 & 3.94 & 4.46 & 2.83\\
+\bottomrule\end{tabular}\end{table}
+\begin{longtable}{@{}lllrrrrr@{}}
+\caption{Mean RMSE (K) over 291 forecast origins and two seeds. Bold: lowest value in the row.}\label{tab:full}\\\toprule
+Region & Stations & Lead & Persistence & NN & Tendency NN & Solver & PINN\\\midrule\endhead
+Oklahoma & all & +1 & 0.52 & 0.44 & \textbf{0.44} & 0.49 & 0.45\\
+ &  & +2 & 0.92 & 0.82 & \textbf{0.70} & 0.84 & 0.76\\
+ &  & +3 & 1.22 & 1.19 & \textbf{0.97} & 1.12 & 0.99\\
+ &  & +4 & 1.56 & 1.73 & 1.32 & 1.42 & \textbf{1.25}\\
+ &  & +5 & 1.78 & 2.23 & 1.59 & 1.62 & \textbf{1.41}\\
+ &  & +6 & 1.98 & 2.81 & 1.86 & 1.78 & \textbf{1.56}\\
+ &  & +7 & 2.18 & 3.46 & 2.12 & 1.94 & \textbf{1.71}\\
+ &  & +8 & 2.36 & 4.15 & 2.36 & 2.11 & \textbf{1.85}\\
+ &  & +9 & 2.53 & 4.87 & 2.58 & 2.26 & \textbf{1.98}\\
+ &  & +10 & 2.70 & 5.64 & 2.79 & 2.42 & \textbf{2.11}\\
+ &  & +11 & 2.80 & 6.36 & 2.96 & 2.55 & \textbf{2.21}\\
+ &  & +12 & 2.89 & 7.10 & 3.11 & 2.67 & \textbf{2.32}\\
+\addlinespace[2pt]
+ & 25\% & +1 & 0.70 & 0.64 & \textbf{0.63} & 0.66 & 0.66\\
+ &  & +2 & 1.01 & 0.93 & \textbf{0.83} & 0.94 & 0.90\\
+ &  & +3 & 1.27 & 1.25 & \textbf{1.05} & 1.19 & 1.11\\
+ &  & +4 & 1.59 & 1.73 & 1.38 & 1.48 & \textbf{1.35}\\
+ &  & +5 & 1.79 & 2.17 & 1.62 & 1.67 & \textbf{1.49}\\
+ &  & +6 & 1.99 & 2.70 & 1.87 & 1.83 & \textbf{1.63}\\
+ &  & +7 & 2.18 & 3.28 & 2.11 & 1.99 & \textbf{1.77}\\
+ &  & +8 & 2.36 & 3.90 & 2.35 & 2.14 & \textbf{1.90}\\
+ &  & +9 & 2.52 & 4.52 & 2.58 & 2.29 & \textbf{2.02}\\
+ &  & +10 & 2.69 & 5.16 & 2.81 & 2.46 & \textbf{2.14}\\
+ &  & +11 & 2.78 & 5.77 & 2.98 & 2.59 & \textbf{2.22}\\
+ &  & +12 & 2.87 & 6.42 & 3.13 & 2.71 & \textbf{2.33}\\
+\addlinespace[2pt]
+ & 10\% & +1 & 0.70 & \textbf{0.65} & 0.67 & 0.67 & 0.66\\
+ &  & +2 & 1.00 & 0.93 & \textbf{0.85} & 0.94 & 0.89\\
+ &  & +3 & 1.26 & 1.25 & \textbf{1.07} & 1.19 & 1.09\\
+ &  & +4 & 1.57 & 1.74 & 1.40 & 1.48 & \textbf{1.34}\\
+ &  & +5 & 1.77 & 2.17 & 1.64 & 1.67 & \textbf{1.48}\\
+ &  & +6 & 1.97 & 2.69 & 1.89 & 1.83 & \textbf{1.63}\\
+ &  & +7 & 2.16 & 3.27 & 2.14 & 1.98 & \textbf{1.77}\\
+ &  & +8 & 2.34 & 3.89 & 2.38 & 2.14 & \textbf{1.90}\\
+ &  & +9 & 2.50 & 4.53 & 2.61 & 2.29 & \textbf{2.03}\\
+ &  & +10 & 2.68 & 5.23 & 2.83 & 2.45 & \textbf{2.16}\\
+ &  & +11 & 2.76 & 5.87 & 3.00 & 2.58 & \textbf{2.25}\\
+ &  & +12 & 2.86 & 6.54 & 3.15 & 2.70 & \textbf{2.35}\\
+\addlinespace[2pt]
+ & 5\% & +1 & 0.73 & 0.69 & 0.74 & 0.70 & \textbf{0.69}\\
+ &  & +2 & 1.00 & 0.95 & \textbf{0.90} & 0.95 & 0.90\\
+ &  & +3 & 1.25 & 1.27 & 1.10 & 1.20 & \textbf{1.09}\\
+ &  & +4 & 1.56 & 1.76 & 1.43 & 1.48 & \textbf{1.33}\\
+ &  & +5 & 1.76 & 2.22 & 1.68 & 1.66 & \textbf{1.47}\\
+ &  & +6 & 1.95 & 2.76 & 1.94 & 1.82 & \textbf{1.62}\\
+ &  & +7 & 2.14 & 3.36 & 2.19 & 1.98 & \textbf{1.76}\\
+ &  & +8 & 2.32 & 3.99 & 2.43 & 2.13 & \textbf{1.90}\\
+ &  & +9 & 2.48 & 4.62 & 2.66 & 2.28 & \textbf{2.03}\\
+ &  & +10 & 2.66 & 5.29 & 2.89 & 2.44 & \textbf{2.16}\\
+ &  & +11 & 2.74 & 5.91 & 3.06 & 2.57 & \textbf{2.25}\\
+ &  & +12 & 2.84 & 6.56 & 3.21 & 2.69 & \textbf{2.36}\\
+\addlinespace[2pt]
+Alabama & all & +1 & 0.39 & 0.34 & \textbf{0.32} & 0.38 & 0.35\\
+ &  & +2 & 0.68 & 0.62 & \textbf{0.51} & 0.66 & 0.59\\
+ &  & +3 & 0.90 & 0.89 & \textbf{0.70} & 0.89 & 0.76\\
+ &  & +4 & 1.12 & 1.26 & 0.95 & 1.13 & \textbf{0.94}\\
+ &  & +5 & 1.25 & 1.60 & 1.12 & 1.31 & \textbf{1.05}\\
+ &  & +6 & 1.39 & 2.00 & 1.30 & 1.46 & \textbf{1.17}\\
+ &  & +7 & 1.54 & 2.46 & 1.47 & 1.61 & \textbf{1.30}\\
+ &  & +8 & 1.67 & 2.94 & 1.62 & 1.77 & \textbf{1.42}\\
+ &  & +9 & 1.77 & 3.43 & 1.74 & 1.91 & \textbf{1.54}\\
+ &  & +10 & 1.89 & 3.95 & 1.87 & 2.08 & \textbf{1.67}\\
+ &  & +11 & 1.94 & 4.45 & 1.94 & 2.22 & \textbf{1.77}\\
+ &  & +12 & 2.00 & 4.97 & 2.02 & 2.34 & \textbf{1.88}\\
+\addlinespace[2pt]
+ & 10\% & +1 & 0.39 & \textbf{0.34} & 0.35 & 0.38 & 0.35\\
+ &  & +2 & 0.66 & 0.60 & \textbf{0.50} & 0.65 & 0.57\\
+ &  & +3 & 0.87 & 0.87 & \textbf{0.68} & 0.87 & 0.73\\
+ &  & +4 & 1.09 & 1.24 & 0.92 & 1.11 & \textbf{0.92}\\
+ &  & +5 & 1.22 & 1.56 & 1.08 & 1.29 & \textbf{1.03}\\
+ &  & +6 & 1.36 & 1.95 & 1.26 & 1.45 & \textbf{1.16}\\
+ &  & +7 & 1.51 & 2.37 & 1.43 & 1.60 & \textbf{1.29}\\
+ &  & +8 & 1.64 & 2.81 & 1.59 & 1.76 & \textbf{1.42}\\
+ &  & +9 & 1.74 & 3.26 & 1.71 & 1.90 & \textbf{1.54}\\
+ &  & +10 & 1.86 & 3.75 & 1.85 & 2.07 & \textbf{1.68}\\
+ &  & +11 & 1.91 & 4.21 & 1.93 & 2.21 & \textbf{1.80}\\
+ &  & +12 & 1.97 & 4.70 & 2.01 & 2.33 & \textbf{1.91}\\
+\addlinespace[2pt]
+Montana & all & +1 & 0.49 & \textbf{0.36} & 0.43 & 0.68 & 0.43\\
+ &  & +2 & 0.92 & 0.70 & \textbf{0.69} & 1.17 & 0.84\\
+ &  & +3 & 1.28 & 1.05 & \textbf{1.00} & 1.58 & 1.16\\
+ &  & +4 & 1.65 & 1.53 & \textbf{1.35} & 1.98 & 1.46\\
+ &  & +5 & 1.91 & 1.99 & 1.66 & 2.28 & \textbf{1.61}\\
+ &  & +6 & 2.14 & 2.57 & 1.96 & 2.54 & \textbf{1.71}\\
+ &  & +7 & 2.37 & 3.23 & 2.24 & 2.78 & \textbf{1.81}\\
+ &  & +8 & 2.59 & 3.94 & 2.51 & 2.99 & \textbf{1.90}\\
+ &  & +9 & 2.80 & 4.67 & 2.76 & 3.17 & \textbf{1.99}\\
+ &  & +10 & 3.04 & 5.46 & 2.98 & 3.33 & \textbf{2.11}\\
+ &  & +11 & 3.18 & 6.22 & 3.18 & 3.42 & \textbf{2.16}\\
+ &  & +12 & 3.32 & 6.99 & 3.37 & 3.50 & \textbf{2.20}\\
+\addlinespace[2pt]
+ & 10\% & +1 & 0.61 & \textbf{0.51} & 0.59 & 0.84 & 0.57\\
+ &  & +2 & 0.96 & \textbf{0.77} & 0.78 & 1.35 & 0.94\\
+ &  & +3 & 1.29 & 1.08 & \textbf{1.04} & 1.81 & 1.29\\
+ &  & +4 & 1.65 & 1.54 & \textbf{1.37} & 2.26 & 1.60\\
+ &  & +5 & 1.90 & 1.94 & \textbf{1.65} & 2.62 & 1.78\\
+ &  & +6 & 2.13 & 2.45 & 1.94 & 2.95 & \textbf{1.91}\\
+ &  & +7 & 2.35 & 3.03 & 2.23 & 3.24 & \textbf{2.04}\\
+ &  & +8 & 2.57 & 3.64 & 2.51 & 3.50 & \textbf{2.15}\\
+ &  & +9 & 2.77 & 4.27 & 2.77 & 3.72 & \textbf{2.24}\\
+ &  & +10 & 3.01 & 4.96 & 3.02 & 3.88 & \textbf{2.33}\\
+ &  & +11 & 3.15 & 5.60 & 3.23 & 3.97 & \textbf{2.36}\\
+ &  & +12 & 3.28 & 6.27 & 3.43 & 4.04 & \textbf{2.39}\\
+\addlinespace[2pt]
+\bottomrule\end{longtable}
+\begin{table}[H]\centering\small
+\caption{Specific humidity forecasts with 10\% stations: mean RMSE (g~kg$^{-1}$) over 97 forecast origins and two seeds. Bold: lowest value in the row. Last column: percentage of origins at which the PINN is more accurate than the Tendency NN.}
+\label{tab:q}\begin{tabular}{@{}llrrrrrr@{}}\toprule
+Region & Lead & Persistence & NN & Tendency NN & Solver & PINN & PINN better than Tendency NN (\%)\\\midrule
+Oklahoma & +1 h & 0.49 & 0.47 & 0.48 & \textbf{0.40} & 0.46 & 66\\
+ & +3 h & 0.88 & 0.95 & 0.82 & \textbf{0.64} & 0.78 & 60\\
+ & +6 h & 1.29 & 1.80 & 1.37 & \textbf{0.99} & 1.13 & 78\\
+Alabama & +1 h & 0.40 & 0.38 & 0.36 & \textbf{0.30} & 0.36 & 53\\
+ & +3 h & 0.77 & 0.83 & 0.71 & \textbf{0.52} & 0.65 & 51\\
+ & +6 h & 1.20 & 1.65 & 1.33 & \textbf{0.86} & 1.02 & 74\\
+\bottomrule\end{tabular}\end{table}
+\paragraph{Cost.} Median training time per origin and seed (12-h forecast): PINN 279~s, NN 43~s, Tendency NN 27~s, Solver 4.8~s.
+\end{document}

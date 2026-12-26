@@ -18,6 +18,12 @@ Governing equation (theta = potential temperature, omega = Dp/Dt):
     d(theta)/dt + u d(theta)/dx + v d(theta)/dy + omega d(theta)/dp = Q
 
 with the source closure Q = alpha*Q_lat + b0 + bp*p* + bs*sin(phi) + bc*cos(phi).
+
+Version 2: history length, forecast length and the width of the training domain
+are set with configure(); VARIABLE = "q" forecasts specific humidity (g/kg) with the same
+transport equation, the closure b0 + bp*p* + bs*sin + bc*cos, and no future humidity used.
+The module defaults are those of version 1 (12-h history, 1-3 h, 4-degree buffer); the campaigns
+in run.py set the protocol of the paper (24-h history, 1-12 h, 8-degree buffer).
 """
 from __future__ import annotations
 
@@ -56,10 +62,55 @@ ALPHA_INIT, MAX_LATENT_SCALE, MAX_B0, MAX_BP, MAX_DIURNAL = 1.0, 2.0, 0.30, 0.30
 SOLVER_DT_H = 1.0 / 6.0             # 10-minute semi-Lagrangian step
 SEEDS = (101, 202)
 
-METHODS = ["Persistence", "NN", "TendencyNN", "Solver", "PINN"]
+METHODS = ["Persistence", "NN", "TendencyNN", "Solver", "PINN", "PINNstage"]
+# PINNstage: lead h is read from the network at the end of training stage h (time-marching read-out);
+# PINN: every lead is read from the network after the last stage. The paper reports PINNstage.
 COEF_NAMES = ["alpha", "b0", "bp", "bs", "bc"]
 
 STEP_FACTOR = 1.0                   # multiply all training steps (set < 1 only for quick tests)
+VARIABLE = "theta"                  # "theta" (temperature) or "q" (specific humidity, g/kg)
+TAU_SCALE = None                    # time scale (h) of the anchored networks; None = HISTORY_HOURS
+FORCING = "era5"                    # era5: reanalysis forcing in the forecast window; gfs: GFS forecast forcing
+SCALE_STAGE_A = False               # True: history-stage steps grow with the history (x H/12)
+POOL_REF_HOURS = (12, 3)            # pool sizes above are for a 12-h history and 3-h forecast
+
+
+def configure(history=None, leads=None, buffer=None, variable=None, tau_scale="keep",
+              scale_stage_a=None, forcing=None):
+    """Set the experiment protocol (all functions read these at call time)."""
+    global HISTORY_HOURS, FORECAST_HOURS, BUFFER_DEG, VARIABLE, TAU_SCALE, SCALE_STAGE_A, FORCING
+    if forcing is not None:
+        if forcing not in ("era5", "gfs"):
+            raise ValueError("forcing must be 'era5' or 'gfs'")
+        FORCING = forcing
+    if tau_scale != "keep":
+        TAU_SCALE = tau_scale
+    if scale_stage_a is not None:
+        SCALE_STAGE_A = bool(scale_stage_a)
+    if history is not None:
+        HISTORY_HOURS = int(history)
+    if leads is not None:
+        FORECAST_HOURS = int(leads)
+    if buffer is not None:
+        BUFFER_DEG = float(buffer)
+    if variable is not None:
+        if variable not in ("theta", "q"):
+            raise ValueError("variable must be 'theta' or 'q'")
+        VARIABLE = variable
+
+
+def tau_scale():
+    return float(TAU_SCALE) if TAU_SCALE else float(HISTORY_HOURS)
+
+
+def stage_a_steps():
+    n = STAGE_A_STEPS * (max(1.0, HISTORY_HOURS / 12.0) if SCALE_STAGE_A else 1.0)
+    return steps(n)
+
+
+def scale_floors():
+    """Lower bounds of the data and tendency scales (K for theta, g/kg for q)."""
+    return (0.5, 0.10) if VARIABLE == "theta" else (0.10, 0.02)
 
 
 def steps(n):
@@ -85,12 +136,48 @@ def find_name(options, available, kind):
 
 
 # ----------------------------------------------------------------------------- domain
+def _open(files):
+    import xarray as xr
+    if isinstance(files, (list, tuple)):
+        if len(files) == 1:
+            return xr.open_dataset(files[0])
+        dss = [xr.open_dataset(f) for f in files]
+        tn = find_name(["valid_time", "time"], dss[0].coords, "time")
+        out = xr.concat(dss, dim=tn, data_vars="minimal", coords="minimal", compat="override")
+        _, keep = np.unique(out[tn].values, return_index=True)
+        return out.isel({tn: np.sort(keep)})
+    return xr.open_dataset(files)
+
+
+def crop_bounds(eval_lat, eval_lon):
+    """Training-domain bounds (lat, lon) for the current BUFFER_DEG."""
+    return ((eval_lat[0] - BUFFER_DEG, eval_lat[1] + BUFFER_DEG),
+            (eval_lon[0] - BUFFER_DEG, eval_lon[1] + BUFFER_DEG))
+
+
+def _crop(ds, tn, an, on, eval_lat, eval_lon, window):
+    (la0, la1), (lo0, lo1) = crop_bounds(eval_lat, eval_lon)
+    eps = 1e-6
+    lat, lon = ds[an].values, ds[on].values
+    if lat.min() > la0 + eps or lat.max() < la1 - eps or lon.min() > lo0 + eps or lon.max() < lo1 - eps:
+        # the file is smaller than the requested domain: use the whole file (as version 1 did)
+        print(f"  note: file covers lat {lat.min()}..{lat.max()}, lon {lon.min()}..{lon.max()}, "
+              f"less than the {BUFFER_DEG:g}-degree domain; the whole file is used")
+    ds = ds.sel({an: slice(la0 - eps, la1 + eps), on: slice(lo0 - eps, lo1 + eps)})
+    if window is not None:
+        ds = ds.sel({tn: slice(pd.Timestamp(window[0]), pd.Timestamp(window[1]))})
+    return ds
+
+
 class Domain:
     """All gridded fields of one ERA5 download (one region, one time window)."""
 
-    def __init__(self, pressure_file, surface_file, eval_lat, eval_lon):
+    def __init__(self, pressure_file, surface_file, eval_lat, eval_lon, window=None):
+        """pressure_file / surface_file: one path or a list of paths (e.g. monthly files).
+        The grid is cropped to the training domain (evaluation domain + BUFFER_DEG) and, if
+        window = (start, end) is given, to those hours, so one wide download serves all runs."""
         import xarray as xr
-        ds = xr.open_dataset(pressure_file)
+        ds = _open(pressure_file)
         tn = find_name(["valid_time", "time"], ds.coords, "time")
         ln = find_name(["pressure_level", "level"], ds.coords, "pressure")
         an = find_name(["latitude", "lat"], ds.coords, "latitude")
@@ -100,21 +187,35 @@ class Domain:
             "v": ["v", "v_component_of_wind"], "w": ["w", "vertical_velocity"],
             "q": ["q", "specific_humidity"]}.items()}
         ds = ds.sortby(tn).sortby(ln).sortby(an).sortby(on)
+        ds = _crop(ds, tn, an, on, eval_lat, eval_lon, window)
 
         def arr4(n):
             return ds[n].transpose(tn, ln, an, on).values.astype(np.float64)
 
-        dsp = xr.open_dataset(surface_file)
+        dsp = _open(surface_file)
         st = find_name(["valid_time", "time"], dsp.coords, "surface time")
         sa = find_name(["latitude", "lat"], dsp.coords, "surface latitude")
         so = find_name(["longitude", "lon"], dsp.coords, "surface longitude")
         sn = find_name(["sp", "surface_pressure"], dsp.data_vars, "surface pressure")
         dsp = dsp.sortby(st).sortby(sa).sortby(so)
+        dsp = _crop(dsp, st, sa, so, eval_lat, eval_lon, window)
         self.setup(pd.to_datetime(ds[tn].values), ds[ln].values.astype(float),
                    ds[an].values.astype(float), ds[on].values.astype(float),
                    arr4(names["t"]), arr4(names["u"]), arr4(names["v"]), arr4(names["w"]),
                    arr4(names["q"]), dsp[sn].transpose(st, sa, so).values.astype(np.float64),
                    eval_lat, eval_lon)
+
+    @staticmethod
+    def surface_min(surface_file, eval_lat, eval_lon):
+        """Minimum surface pressure (Pa) over all hours of a file, on the cropped training grid
+        (latitude and longitude ascending, as in Domain)."""
+        dsp = _open(surface_file)
+        st = find_name(["valid_time", "time"], dsp.coords, "surface time")
+        sa = find_name(["latitude", "lat"], dsp.coords, "surface latitude")
+        so = find_name(["longitude", "lon"], dsp.coords, "surface longitude")
+        sn = find_name(["sp", "surface_pressure"], dsp.data_vars, "surface pressure")
+        dsp = _crop(dsp.sortby(st).sortby(sa).sortby(so), st, sa, so, eval_lat, eval_lon, None)
+        return dsp[sn].min(st).transpose(sa, so).values.astype(np.float64)
 
     @classmethod
     def from_arrays(cls, *args, **kw):
@@ -145,9 +246,25 @@ class Domain:
         self.km_lon = 111.0 * np.cos(np.radians(lat0))
         self.x = (self.lons - np.mean(self.model_lon)) * self.km_lon
         self.y = (self.lats - lat0) * 111.0
-        self.exner_inv = (P0_HPA / self.levels) ** KAPPA
-        self.THETA = T_K * self.exner_inv[None, :, None, None]
+        if VARIABLE == "theta":
+            self.exner_inv = (P0_HPA / self.levels) ** KAPPA
+            self.THETA = T_K * self.exner_inv[None, :, None, None]
+        else:                           # humidity mode: the forecast field is q in g/kg
+            self.exner_inv = np.ones_like(self.levels)
+            self.THETA = Q * 1000.0
 
+        self._derive()
+        self.SP_i = RegularGridInterpolator((self.hours, self.y, self.x), self.SP / 100.0,
+                                            bounds_error=False, fill_value=np.nan)
+        lon2, lat2 = np.meshgrid(self.lons, self.lats)
+        x2, y2 = np.meshgrid(self.x, self.y)
+        self.FULL_XY = np.column_stack([x2.ravel(), y2.ravel()])
+        self.INNER = ((lat2 >= eval_lat[0]) & (lat2 <= eval_lat[1])
+                      & (lon2 >= eval_lon[0]) & (lon2 <= eval_lon[1]))
+        self.ny, self.nx = len(self.lats), len(self.lons)
+
+    def _derive(self):
+        """Fields computed from the forcing: latent-heating proxy and forcing interpolators."""
         # latent-heating proxy Q_lat = -(L_v/c_p)(p0/p)^kappa Dq/Dt; the time derivative is
         # one-sided (q(t) - q(t-1)), so no future humidity enters the proxy at time t
         Qt = np.empty_like(self.Q)
@@ -158,20 +275,24 @@ class Domain:
         Qx = np.gradient(self.Q, self.x, axis=3, edge_order=2)
         DqDt = Qt + self.U * Qx + self.V * Qy + self.W * Qp
         self.LATENT = -(L_V / C_P) * DqDt * self.exner_inv[None, :, None, None]
+        if VARIABLE == "q":             # future humidity is the target, so it is never an input
+            self.LATENT = np.zeros_like(self.LATENT)
 
         def interp4(f):
             return RegularGridInterpolator((self.hours, self.levels, self.y, self.x), f,
                                            bounds_error=False, fill_value=np.nan)
         self.U_i, self.V_i, self.W_i = interp4(self.U), interp4(self.V), interp4(self.W)
         self.LAT_i = interp4(self.LATENT)
-        self.SP_i = RegularGridInterpolator((self.hours, self.y, self.x), self.SP / 100.0,
-                                            bounds_error=False, fill_value=np.nan)
-        lon2, lat2 = np.meshgrid(self.lons, self.lats)
-        x2, y2 = np.meshgrid(self.x, self.y)
-        self.FULL_XY = np.column_stack([x2.ravel(), y2.ravel()])
-        self.INNER = ((lat2 >= eval_lat[0]) & (lat2 <= eval_lat[1])
-                      & (lon2 >= eval_lon[0]) & (lon2 <= eval_lon[1]))
-        self.ny, self.nx = len(self.lats), len(self.lons)
+
+    def use_forecast_forcing(self, oi, U_ms, V_ms, W_pas, Q):
+        """Replace the forcing (u, v, w, q) at hours oi+1 .. oi+n by forecast fields [n, level, lat, lon]
+        on this grid (e.g. a GFS forecast issued at hour oi). Temperature is not touched."""
+        n = U_ms.shape[0]
+        sl = slice(oi + 1, oi + 1 + n)
+        if oi + n >= len(self.times):
+            raise ValueError("forecast forcing extends beyond the domain window")
+        self.U[sl], self.V[sl], self.W[sl], self.Q[sl] = U_ms * 3.6, V_ms * 3.6, W_pas * 36.0, Q
+        self._derive()
 
     def tidx(self, ts):
         hits = np.where(self.times == pd.Timestamp(ts))[0]
@@ -277,9 +398,10 @@ def build_grid_rows(D, time_indices, oi, inner_only=False, masks=None):
             out["coords"].append(np.column_stack([D.x[ix], D.y[iy], np.full(n, p), np.full(n, tau)]))
             out["theta"].append(D.THETA[it, ip, iy, ix])
             out["meta"].append(np.column_stack([np.full(n, it), np.full(n, ip), iy, ix]).astype(int))
+            qcol = D.Q[it, ip, iy, ix] if VARIABLE == "theta" else np.zeros(n)
             out["extra"].append(np.column_stack([
                 D.U[it, ip, iy, ix], D.V[it, ip, iy, ix], D.W[it, ip, iy, ix],
-                D.Q[it, ip, iy, ix], D.LATENT[it, ip, iy, ix],
+                qcol, D.LATENT[it, ip, iy, ix],
                 np.full(n, s_t), np.full(n, c_t)]))
     if not out["coords"]:
         raise RuntimeError("No rows for the requested selection.")
@@ -377,24 +499,29 @@ def prepare(D, origin, masks=None, pool_seed=12345):
     # s_d: spread of the history around theta_0; s_f: spread of the hourly changes
     ip_, iy_, ix_ = tm[:, 1], tm[:, 2], tm[:, 3]
     if sparse:
-        data_scale = max(float(np.std(tt - bg[ip_, iy_, ix_])), 0.5)
+        f_d, f_f = scale_floors()
+        data_scale = max(float(np.std(tt - bg[ip_, iy_, ix_])), f_d)
         vals = []
         for it in range(oi - HISTORY_HOURS, oi):
             for ip, p in enumerate(D.levels):
                 v = masks[ip] & D.valid(it, p) & D.valid(it + 1, p)
                 if v.any():
                     vals.append((D.THETA[it + 1, ip] - D.THETA[it, ip])[v])
-        tendency_scale = max(float(np.std(np.concatenate(vals))), 0.10)
+        tendency_scale = max(float(np.std(np.concatenate(vals))), f_f)
     else:
-        data_scale = max(float(np.std(tt - D.THETA[oi, ip_, iy_, ix_])), 0.5)
-        tendency_scale = max(float(np.nanstd(np.diff(D.THETA[oi - HISTORY_HOURS:oi + 1], axis=0))), 0.10)
+        f_d, f_f = scale_floors()
+        data_scale = max(float(np.std(tt - D.THETA[oi, ip_, iy_, ix_])), f_d)
+        tendency_scale = max(float(np.nanstd(np.diff(D.THETA[oi - HISTORY_HOURS:oi + 1], axis=0))), f_f)
 
     fmean = np.nanmean(te, axis=0)
     fstd = np.nanstd(te, axis=0)
     fstd = np.where(fstd < 1e-8, 1.0, fstd)
-    pp = sample_pool(D, oi, -HISTORY_HOURS, 0.0, PAST_PHYS_POOL, seed=pool_seed + oi)
-    fp = sample_pool(D, oi, 0.0, FORECAST_HOURS, FUTURE_PHYS_POOL, seed=pool_seed + 1000 + oi)
-    bp = sample_pool(D, oi, 0.0, FORECAST_HOURS, BOUNDARY_POOL, boundary=True, seed=pool_seed + 2000 + oi)
+    # pools keep the same density of points per hour as in version 1
+    hr, fr = HISTORY_HOURS / POOL_REF_HOURS[0], FORECAST_HOURS / POOL_REF_HOURS[1]
+    pp = sample_pool(D, oi, -HISTORY_HOURS, 0.0, int(PAST_PHYS_POOL * max(1.0, hr)), seed=pool_seed + oi)
+    fp = sample_pool(D, oi, 0.0, FORECAST_HOURS, int(FUTURE_PHYS_POOL * max(1.0, fr)), seed=pool_seed + 1000 + oi)
+    bp = sample_pool(D, oi, 0.0, FORECAST_HOURS, int(BOUNDARY_POOL * max(1.0, fr)), boundary=True,
+                     seed=pool_seed + 2000 + oi)
     return Bundle(pd.Timestamp(origin), oi, sparse, tc, tt, tm, te, bg,
                   data_scale, tendency_scale, fmean, fstd, pp, fp, bp, masks)
 
@@ -460,14 +587,14 @@ class AnchoredModel(nn.Module):
     def norm(self, c):
         x0, x1, y0, y1, p0, p1 = self.lim
         return torch.stack([2 * (c[:, 0] - x0) / (x1 - x0) - 1, 2 * (c[:, 1] - y0) / (y1 - y0) - 1,
-                            2 * (c[:, 2] - p0) / (p1 - p0) - 1, c[:, 3] / HISTORY_HOURS], dim=1)
+                            2 * (c[:, 2] - p0) / (p1 - p0) - 1, c[:, 3] / tau_scale()], dim=1)
 
     def forward(self, c, extra=None):
         z = self.norm(c)
         if self.n_extra:
             z = torch.cat([z, (extra - self.fm) / self.fs], dim=1)
         corr = self.net(z).squeeze(1)
-        return self.initial_theta(c) + (c[:, 3] / HISTORY_HOURS) * self.scale * corr
+        return self.initial_theta(c) + (c[:, 3] / tau_scale()) * self.scale * corr
 
 
 class HeatingClosure(nn.Module):
@@ -475,7 +602,7 @@ class HeatingClosure(nn.Module):
     Bounded by construction: 0 < alpha < 2, |b0|, |bp| <= 0.3, |bs|, |bc| <= 0.5 (K/h).
     alpha starts at 1, the b coefficients at 0."""
 
-    def __init__(self):
+    def __init__(self, D=None):
         super().__init__()
         r = ALPHA_INIT / MAX_LATENT_SCALE
         self.raw_latent = nn.Parameter(torch.tensor(float(np.log(r / (1.0 - r)))))
@@ -487,12 +614,13 @@ class HeatingClosure(nn.Module):
                 MAX_BP * torch.tanh(self.raw_bp), MAX_DIURNAL * torch.tanh(self.raw_bs),
                 MAX_DIURNAL * torch.tanh(self.raw_bc)]
 
-    def source_b(self, p, b):
-        return source(self.coefficients(), p, b["latent"], b["sin"], b["cos"])
+    def source_b(self, c, b):
+        return source(self.coefficients(), c[:, 2], b["latent"], b["sin"], b["cos"])
 
     def regularization(self):
         k = self.coefficients()
-        return (k[1] / MAX_B0) ** 2 + (k[2] / MAX_BP) ** 2 + (k[3] / MAX_DIURNAL) ** 2 + (k[4] / MAX_DIURNAL) ** 2
+        r = (k[1] / MAX_B0) ** 2 + (k[2] / MAX_BP) ** 2 + (k[3] / MAX_DIURNAL) ** 2 + (k[4] / MAX_DIURNAL) ** 2
+        return r
 
     def values(self):
         with torch.no_grad():
@@ -523,7 +651,7 @@ def pde_residual(model, closure, b):
     th = model(c)
     g = torch.autograd.grad(th, c, grad_outputs=torch.ones_like(th), create_graph=True)[0]
     return (g[:, 3] + b["u"] * g[:, 0] + b["v"] * g[:, 1] + b["w"] * g[:, 2]
-            - closure.source_b(c[:, 2], b))
+            - closure.source_b(c, b))
 
 
 def rand_idx(n, bs):
@@ -534,7 +662,7 @@ def rand_idx(n, bs):
 def train_nn(D, B, ic, seed):
     """NN comparison method: same anchored network, data loss only, forcing as extra inputs."""
     set_seed(seed + 10000)
-    total = steps(STAGE_A_STEPS) + FORECAST_HOURS * steps(FUTURE_STAGE_STEPS)
+    total = stage_a_steps() + FORECAST_HOURS * steps(FUTURE_STAGE_STEPS)
     m = AnchoredModel(D, ic, B.data_scale, B.train_extra.shape[1], B.forcing_mean, B.forcing_std).to(device)
     ex = torch.tensor(B.train_extra, dtype=torch.float32, device=device)
     X = torch.tensor(B.train_coords, dtype=torch.float32, device=device)
@@ -552,19 +680,19 @@ def train_nn(D, B, ic, seed):
     return m
 
 
-def train_pinn(D, B, ic, seed):
+def train_pinn(D, B, ic, seed, on_stage=None):
     """Stage A (history, tau in [-12, 0]): network and source closure are fitted together.
     The closure is then frozen. Stages +1, +2, +3 h extend the physics and boundary losses
     one hour at a time; no future temperature is ever used."""
     set_seed(seed)
     m = AnchoredModel(D, ic, B.data_scale).to(device)
-    clo = HeatingClosure().to(device)
+    clo = HeatingClosure(D).to(device)
     X = torch.tensor(B.train_coords, dtype=torch.float32, device=device)
     Y = torch.tensor(B.train_theta, dtype=torch.float32, device=device)
     pp, fp, bp = to_t(B.past_phys), to_t(B.future_phys), to_t(B.future_boundary)
     params = list(m.parameters()) + list(clo.parameters())
     opt = torch.optim.Adam(params, lr=LEARNING_RATE)
-    for _ in range(steps(STAGE_A_STEPS)):
+    for _ in range(stage_a_steps()):
         i = rand_idx(len(X), DATA_BATCH)
         dl = torch.mean(((m(X[i]) - Y[i]) / B.data_scale) ** 2)
         r = pde_residual(m, clo, pool_batch(pp, PHYS_BATCH))
@@ -594,7 +722,11 @@ def train_pinn(D, B, ic, seed):
             torch.nn.utils.clip_grad_norm_(m.parameters(), GRAD_CLIP)
             opt.step()
             sch.step()
+        if on_stage is not None:
+            on_stage(h, m)
+            m.train()
     assert np.allclose(frozen, clo.values(), atol=0, rtol=0)   # closure stayed frozen
+    assert all(not q.requires_grad for q in clo.parameters())
     return m, clo
 
 
@@ -613,7 +745,7 @@ def predict(m, coords, extra=None):
 
 
 # ----------------------------------------------------------------------------- solver
-def sl_solve(D, theta0, oi, coeffs=None, dt_h=SOLVER_DT_H, leads=FORECAST_HOURS):
+def sl_solve(D, theta0, oi, coeffs=None, dt_h=SOLVER_DT_H, leads=None):
     """Semi-Lagrangian solution of d(theta)/dt + u theta_x + v theta_y + omega theta_p = Q.
 
     theta0: [3, ny, nx] on grid nodes; coeffs: the five closure coefficients (None: Q = 0).
@@ -622,6 +754,7 @@ def sl_solve(D, theta0, oi, coeffs=None, dt_h=SOLVER_DT_H, leads=FORECAST_HOURS)
     the source is integrated with the trapezoidal rule along the trajectory. Departure
     points outside the domain are clamped to its edge. Returns [leads, 3, ny, nx].
     """
+    leads = FORECAST_HOURS if leads is None else leads
     nsub = int(round(1.0 / dt_h))
     dt = 1.0 / nsub
     P, Y, X = np.meshgrid(D.levels, D.y, D.x, indexing="ij")
@@ -725,7 +858,7 @@ def train_tendency_nn(D, B, seed):
     net = make_mlp(Xn.shape[1], 1).to(device)
     X = torch.tensor((Xn - mu) / sd, dtype=torch.float32, device=device)
     Y = torch.tensor(Yn / B.data_scale, dtype=torch.float32, device=device)
-    total = steps(STAGE_A_STEPS) + FORECAST_HOURS * steps(FUTURE_STAGE_STEPS)
+    total = stage_a_steps() + FORECAST_HOURS * steps(FUTURE_STAGE_STEPS)
     opt = torch.optim.Adam(net.parameters(), lr=LEARNING_RATE)
     sch = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=total, eta_min=1e-5)
     for _ in range(total):
@@ -755,6 +888,9 @@ def predict_tendency(D, B, net, mu, sd, meta, tau):
 
 # ----------------------------------------------------------------------------- evaluation
 def theta_to_T(theta, p):
+    """Potential temperature -> temperature (K); in humidity mode the field is returned (g/kg)."""
+    if VARIABLE == "q":
+        return theta
     return theta / ((P0_HPA / p) ** KAPPA)
 
 
@@ -816,8 +952,15 @@ def run_origin(D, origin, masks=None, seeds=SEEDS, log=print, save=None):
         P["TendencyNN"] = predict_tendency(D, B, net, mu, sd, meta, tau)
         tm["TendencyNN"] = time.time() - t1
         t1 = time.time()
-        pm, clo = train_pinn(D, B, ic, seed)
+        stage = np.full(len(c), np.nan, dtype=np.float32)
+
+        def on_stage(h, model):
+            sel = np.isclose(tau, h)
+            stage[sel] = predict(model, c[sel])
+
+        pm, clo = train_pinn(D, B, ic, seed, on_stage=on_stage)
         P["PINN"] = predict(pm, c)
+        P["PINNstage"] = stage
         tm["PINN"] = time.time() - t1
         coeffs = clo.values()
         t1 = time.time()
@@ -839,12 +982,18 @@ def run_origin(D, origin, masks=None, seeds=SEEDS, log=print, save=None):
                 Tk = theta_to_T(P[k], p)
                 row[f"{k}_RMSE_K"] = rmse(T_true[m], Tk[m])
                 row[f"{k}_MAE_K"] = mae(T_true[m], Tk[m])
+                for li, lev in enumerate(D.levels):          # error by pressure level
+                    ml = m & (ip == li)
+                    row[f"{k}_RMSE_K_{int(lev)}"] = rmse(T_true[ml], Tk[ml]) if ml.any() else np.nan
             row.update({f"PINN_coef_{k}": v for k, v in zip(COEF_NAMES, coeffs)})
             row["IC_RMSE_K"] = ic_rmse
+            row.update(Variable=VARIABLE, History_h=HISTORY_HOURS, Leads_h=FORECAST_HOURS, Buffer_deg=BUFFER_DEG,
+                       Tau_scale_h=tau_scale(), StageA_steps=stage_a_steps(),
+                       Forcing=FORCING)
             row["TendencyNN_train_rows"] = ntr
             row.update({f"time_{k}_s": v for k, v in tm.items()})
             rows.append(row)
-        log(f"    seed {seed}: +3 h RMSE (K)  " + "  ".join(f"{k} {rows[-1][k + '_RMSE_K']:.3f}" for k in METHODS))
+        log(f"    seed {seed}: +{FORECAST_HOURS} h RMSE  " + "  ".join(f"{k} {rows[-1][k + '_RMSE_K']:.3f}" for k in METHODS))
         if torch.cuda.is_available():
             torch.cuda.empty_cache()
     log(f"    origin done in {time.time() - tt:.0f} s")
