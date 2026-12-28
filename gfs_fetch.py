@@ -4,6 +4,7 @@ Only the needed GRIB messages are read (HTTP byte ranges from the .idx files).
 
     python gfs_fetch.py check                  # one origin: download, decode and compare with ERA5
     python gfs_fetch.py --season yearG         # all origins -> data/gfs/gfs_<R>_<YYYYMMDDHH>.nc
+    python gfs_fetch.py --season yearG --analysis   # analysis (+0 h) -> data/gfs0/gfs0_<R>_<YYYYMMDDHH>.nc
 """
 import argparse
 import sys
@@ -70,15 +71,17 @@ def boxes():
     return out
 
 
-def fetch_origin(session, origin, leads, regions):
+def fetch_origin(session, origin, leads, regions, steps=None):
     """Returns {region: xarray.Dataset(step, pressure_level, latitude, longitude)}."""
     import xarray as xr
     per_step = []
-    for fh in range(1, leads + 1):
+    for fh in (steps if steps is not None else range(1, leads + 1)):
         u = url(origin, fh)
         rngs = byte_ranges(get(session, u + ".idx").decode())
-        if len(rngs) != len(VARS) * len(LEVELS):
-            raise RuntimeError(f"{u}: found {len(rngs)} of {len(VARS) * len(LEVELS)} messages")
+        want = ["SPFH"] if fh == 0 else list(VARS)          # the analysis is needed for humidity only
+        rngs = [x for x in rngs if x[0] in want]
+        if len(rngs) != len(want) * len(LEVELS):
+            raise RuntimeError(f"{u}: found {len(rngs)} of {len(want) * len(LEVELS)} messages")
         blob = b"".join(get(session, u, (s, e)) for _, _, s, e in rngs)
         with tempfile.NamedTemporaryFile(suffix=".grib2", delete=False) as f:
             f.write(blob)
@@ -88,7 +91,7 @@ def fetch_origin(session, origin, leads, regions):
                 ds = xr.open_dataset(fn, engine="cfgrib", backend_kwargs={"indexpath": ""}).load()
         finally:
             Path(fn).unlink(missing_ok=True)
-        ds = ds.rename({"isobaricInhPa": "pressure_level"})[list(VARS.values())]
+        ds = ds.rename({"isobaricInhPa": "pressure_level"})[[VARS[v] for v in want]]
         ds = ds.drop_vars([c for c in ds.coords if c not in ("pressure_level", "latitude", "longitude")])
         ds = ds.assign_coords(longitude=((ds.longitude + 180.0) % 360.0) - 180.0).sortby("longitude").sortby("latitude")
         per_step.append(ds.expand_dims(step=[fh]))
@@ -107,23 +110,26 @@ def campaign_origins(season):
     return regs
 
 
-def fetch_all(season, workers):
+def fetch_all(season, workers, analysis=False):
     import requests
     leads = run.CAMPAIGNS[season]["protocol"][1]
+    target = run.gfs0_file if analysis else run.gfs_file
+    steps = [0] if analysis else None
     todo = []
     for o, regs in sorted(campaign_origins(season).items()):
-        need = [r for r in regs if not run.gfs_file(r, o).exists()]
+        need = [r for r in regs if not target(r, o).exists()]
         if need:
             todo.append((o, need))
-    print(f"{len(todo)} origins to download ({leads} forecast hours each)", flush=True)
-    (run.DATA / "gfs").mkdir(parents=True, exist_ok=True)
+    print(f"{len(todo)} origins to download ({'analysis only' if analysis else f'{leads} forecast hours each'})",
+          flush=True)
+    target(next(iter(run.REGIONS)), "2025-01-01").parent.mkdir(parents=True, exist_ok=True)
     session = requests.Session()
     done = 0
 
     def job(o, need):
-        res = fetch_origin(session, o, leads, need)
+        res = fetch_origin(session, o, leads, need, steps)
         for r, ds in res.items():
-            f = run.gfs_file(r, o)
+            f = target(r, o)
             with DECODE_LOCK:                   # netCDF writing is not thread-safe either
                 ds.to_netcdf(str(f) + ".part")
             Path(str(f) + ".part").replace(f)
@@ -169,5 +175,6 @@ if __name__ == "__main__":
     ap.add_argument("cmd", nargs="?", default="fetch", choices=["fetch", "check"])
     ap.add_argument("--season", default="yearG")
     ap.add_argument("--workers", type=int, default=8)
+    ap.add_argument("--analysis", action="store_true", help="download the analysis (+0 h) instead")
     a = ap.parse_args()
-    check() if a.cmd == "check" else fetch_all(a.season, a.workers)
+    check() if a.cmd == "check" else fetch_all(a.season, a.workers, a.analysis)

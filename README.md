@@ -6,7 +6,7 @@ Code, per-forecast results and analysis scripts for the paper
 > *Sparse-Observation Atmospheric Thermal Forecasting with Physics-Informed Neural Networks*
 > (full citation will be added on publication).
 
-Version 2.0 reproduces the paper. The code of an earlier version of the study is kept under the tag `v1.0`.
+Version 2.2 reproduces the paper. The code of an earlier version of the study is kept under the tag `v1.0`.
 
 ## What the code does
 
@@ -105,7 +105,9 @@ variable by a wrong value and confirm that no forecast changes.
 1. **Data.** `python era5_aws.py fetch` writes monthly ERA5 files for 2025 to `data/year/` (about 1 h).
    Alternatively, `python run.py download --season yearL` uses the Copernicus Climate Data Store and needs a
    personal key in `~/.cdsapirc` (never commit this file; it is listed in `.gitignore`).
-   For `yearG`, also run `python gfs_fetch.py --season yearG`.
+   For `yearG`, also run `python gfs_fetch.py --season yearG` (forecasts, +1 to +12 h) and
+   `python gfs_fetch.py --season yearG --analysis` (GFS analysis at each origin, from which the humidity
+   change in the first forecast hour is computed).
 2. **One forecast.**
    `python run.py forecast --season yearL --region OK --stations 10 --origin "2025-03-11 18:00"`
 3. **All tasks.** `python run.py count --season yearL` gives the number of tasks (2,328 for yearL); on a SLURM cluster:

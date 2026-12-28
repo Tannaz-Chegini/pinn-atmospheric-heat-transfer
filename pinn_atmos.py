@@ -270,6 +270,10 @@ class Domain:
         Qt = np.empty_like(self.Q)
         Qt[1:] = self.Q[1:] - self.Q[:-1]
         Qt[0] = Qt[1]
+        anchor = getattr(self, "_q_anchor", None)
+        if anchor is not None:                  # first forecast hour: change within the forecast
+            oi, q0 = anchor
+            Qt[oi + 1] = self.Q[oi + 1] - q0
         Qp = np.gradient(self.Q, self.levels, axis=1, edge_order=2)
         Qy = np.gradient(self.Q, self.y, axis=2, edge_order=2)
         Qx = np.gradient(self.Q, self.x, axis=3, edge_order=2)
@@ -284,14 +288,18 @@ class Domain:
         self.U_i, self.V_i, self.W_i = interp4(self.U), interp4(self.V), interp4(self.W)
         self.LAT_i = interp4(self.LATENT)
 
-    def use_forecast_forcing(self, oi, U_ms, V_ms, W_pas, Q):
+    def use_forecast_forcing(self, oi, U_ms, V_ms, W_pas, Q, Q0=None):
         """Replace the forcing (u, v, w, q) at hours oi+1 .. oi+n by forecast fields [n, level, lat, lon]
-        on this grid (e.g. a GFS forecast issued at hour oi). Temperature is not touched."""
+        on this grid (e.g. a GFS forecast issued at hour oi). Temperature is not touched.
+        Q0 [level, lat, lon] is the forecast's own humidity at hour oi (its analysis): the humidity
+        change in the first forecast hour is then taken within the forecast, Q(oi+1) - Q0, rather than
+        across the two data sets, which differ systematically."""
         n = U_ms.shape[0]
         sl = slice(oi + 1, oi + 1 + n)
         if oi + n >= len(self.times):
             raise ValueError("forecast forcing extends beyond the domain window")
         self.U[sl], self.V[sl], self.W[sl], self.Q[sl] = U_ms * 3.6, V_ms * 3.6, W_pas * 36.0, Q
+        self._q_anchor = None if Q0 is None else (oi, np.asarray(Q0, dtype=self.Q.dtype))
         self._derive()
 
     def tidx(self, ts):

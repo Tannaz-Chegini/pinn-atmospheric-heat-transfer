@@ -322,9 +322,14 @@ def gfs_file(region, origin):
     return DATA / "gfs" / f"gfs_{region}_{pd.Timestamp(origin):%Y%m%d%H}.nc"
 
 
+def gfs0_file(region, origin):
+    return DATA / "gfs0" / f"gfs0_{region}_{pd.Timestamp(origin):%Y%m%d%H}.nc"
+
+
 def gfs_forcing(region, origin, leads, D):
     """u, v (m/s), w (Pa/s), q (kg/kg) of the GFS forecast issued at the origin, at +1..+leads h,
-    on the grid of D, as arrays [lead, level, lat, lon]."""
+    on the grid of D, as arrays [lead, level, lat, lon], and q of the GFS analysis at the origin
+    [level, lat, lon] (used for the humidity change in the first forecast hour)."""
     import xarray as xr
     f = gfs_file(region, origin)
     if not f.exists():
@@ -332,8 +337,16 @@ def gfs_forcing(region, origin, leads, D):
     with xr.open_dataset(f) as g:
         g = g.sel(step=list(range(1, leads + 1)), pressure_level=list(D.levels))
         g = g.sel(latitude=D.lats, longitude=D.lons, method="nearest", tolerance=0.01)
-        return tuple(g[k].transpose("step", "pressure_level", "latitude", "longitude").values.astype(np.float64)
-                     for k in ("u", "v", "w", "q"))
+        out = tuple(g[k].transpose("step", "pressure_level", "latitude", "longitude").values.astype(np.float64)
+                    for k in ("u", "v", "w", "q"))
+    f0 = gfs0_file(region, origin)
+    if not f0.exists():
+        raise FileNotFoundError(f"GFS analysis file missing ({f0.name}); run: python gfs_fetch.py --season <campaign> --analysis")
+    with xr.open_dataset(f0) as g:
+        g = g.sel(step=0, pressure_level=list(D.levels))
+        g = g.sel(latitude=D.lats, longitude=D.lons, method="nearest", tolerance=0.01)
+        q0 = g["q"].transpose("pressure_level", "latitude", "longitude").values.astype(np.float64)
+    return out + (q0,)
 
 
 def run_one(e, label, frac, origin, out_csv, save_fields=False, seeds=None, log=print):
